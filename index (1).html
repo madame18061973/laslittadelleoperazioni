@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>La slitta delle operazioni</title>
+<meta name="claude:search" content="Gioco di classe per la digital board: i bambini vengono chiamati uno alla volta a leggere un problema natalizio e scegliere l'operazione giusta (addizione, sottrazione, moltiplicazione) e il tipo di sottrazione. Ogni risposta accende una stella finché la slitta di Babbo Natale parte. Include un semplice gioco di abbinamento di figure uguali.">
+<style>
+  /* VOICE allegro e chiaro · IDEA la slitta di Babbo Natale che si accende stella dopo stella
+     PICTURE ghirlanda di stelle e grandi pulsanti operazione · COLOUR notte blu, rosso, oro
+     TYPE Fredoka-like rounded system fonts · LAYOUT problema a sinistra, scelte a destra */
+  * { box-sizing: border-box; min-width: 0; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font-family: "Trebuchet MS", "Fira Sans", Arial, sans-serif;
+    color: #1d2a44;
+    background: radial-gradient(ellipse at 30% 0%, #1f3a6e 0%, #101d36 60%, #0a1428 100%);
+    overflow: hidden;
+  }
+  #snow { position: fixed; inset: 0; pointer-events: none; z-index: 0; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+  .screen { position: relative; z-index: 1; height: 100%; display: flex; flex-direction: column; padding: 12px 16px; gap: 10px; }
+  .hidden { display: none !important; }
+  button { font-family: inherit; cursor: pointer; }
+  button:focus-visible { outline: 4px solid #ffe27a; outline-offset: 2px; }
+
+  /* Ghirlanda di stelle */
+  .garland { display: flex; justify-content: center; gap: clamp(2px, .8vw, 10px); flex-wrap: wrap; }
+  .garland span { font-size: clamp(18px, 3vw, 34px); filter: grayscale(1) brightness(.6); transition: filter .4s, transform .4s; }
+  .garland span.on { filter: none; transform: scale(1.15); animation: tw 1.6s ease-in-out infinite; }
+  @keyframes tw { 50% { transform: scale(1); } }
+  .count { text-align: center; color: #ffe9a8; font-size: 15px; margin-top: 4px; }
+</style>
+</head>
+<body>
+<canvas id="snow"></canvas>
+
+<!-- ===================== SCHERMATA INIZIALE ===================== -->
+<style>
+  .setup { max-width: 980px; width: 100%; margin: 0 auto; overflow: auto; }
+  .setup h1 { color: #ffe27a; text-align: center; margin: 4px 0 2px; font-size: clamp(26px, 4vw, 44px); text-shadow: 0 3px 10px #7b160c; }
+  .setup .lead { color: #fff3d4; text-align: center; margin: 0 0 10px; font-size: 17px; }
+  .panel { background: #fffaf0; border: 3px solid #d6a844; border-radius: 18px; padding: 14px 16px; }
+  .panel h2 { margin: 0 0 4px; font-size: 18px; color: #a51f25; }
+  .panel p { margin: 0 0 10px; font-size: 15px; color: #4a5570; }
+  .names { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 8px; }
+  .nm { display: flex; align-items: center; gap: 6px; background: #fff; border: 2px solid #e2d3a8; border-radius: 12px; padding: 6px 8px; min-height: 48px; }
+  .nm input[type=text] { flex: 1; border: 0; font: inherit; font-size: 16px; background: transparent; color: #1d2a44; }
+  .nm .pair { border: 2px solid #c9b98a; background: #fff; border-radius: 10px; min-width: 44px; height: 38px; font-size: 18px; }
+  .nm .pair[aria-pressed=true] { background: #2f7d4a; border-color: #2f7d4a; color: #fff; }
+  .nm .absent { border: 2px solid #c9b98a; background: #fff; border-radius: 10px; min-width: 44px; height: 38px; font-size: 16px; }
+  .nm .absent[aria-pressed=true] { background: #8a8a8a; border-color: #8a8a8a; color: #fff; }
+  .nm.off { opacity: .5; }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 8px; font-size: 14px; color: #4a5570; }
+  .go { display: block; margin: 12px auto 4px; font-size: 24px; font-weight: bold; padding: 14px 34px; border-radius: 16px; border: 3px solid #ffe27a; background: #a51f25; color: #fff; }
+  .credit { text-align: center; color: #c9d4ea; font-size: 13px; margin: 6px 0 0; }
+</style>
+<section class="screen setup" id="setup">
+  <h1>🛷 La slitta delle operazioni 🎄</h1>
+  <p class="lead">Ogni bambino risolve la sua missione e accende una stella: con tutte le stelle accese, la slitta di Babbo Natale può partire!</p>
+  <div class="panel">
+    <h2>La squadra</h2>
+    <p>Tocca 🧩 per i bambini che faranno l'<b>appaiamento</b> di figure uguali. Tocca 🚫 per chi oggi è assente.</p>
+    <div class="names" id="names"></div>
+    <div class="legend"><span>🧩 = appaiamento</span><span>🚫 = assente oggi</span><span>I nomi si possono correggere toccandoli.</span></div>
+  </div>
+  <button class="go" id="goBtn" type="button">▶ Partiamo!</button>
+  <p class="credit">Gioco ideato dalla maestra Anna Mastroianni</p>
+</section>
+
+<!-- ===================== GIOCO ===================== -->
+<style>
+  .game { max-width: 1200px; width: 100%; margin: 0 auto; }
+  .turn { text-align: center; color: #fff; font-size: clamp(22px, 3.4vw, 38px); font-weight: bold; text-shadow: 0 2px 8px #000; }
+  .turn b { color: #ffe27a; }
+  .board { flex: 1; min-height: 0; display: grid; grid-template-columns: 1.15fr 1fr; gap: 14px; }
+  .card { background: #fffaf0; border: 3px solid #d6a844; border-radius: 20px; padding: 16px 18px; overflow: auto; position: relative; box-shadow: 0 12px 30px rgba(0,0,0,.35); }
+  .card::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 9px; border-radius: 16px 16px 0 0; background: repeating-linear-gradient(135deg, #c8282e 0 14px, #fff 14px 28px); }
+  .ptext { font-size: clamp(20px, 2.6vw, 30px); line-height: 1.45; margin: 10px 0 12px; }
+  .listen { border: 2px solid #10264b; background: #10264b; color: #fff; border-radius: 12px; padding: 10px 16px; font-size: 18px; font-weight: bold; }
+  .ask { font-size: clamp(19px, 2.3vw, 26px); font-weight: bold; color: #a51f25; margin: 6px 0 12px; }
+  .ops { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .op { border-radius: 18px; border: 4px solid transparent; color: #fff; padding: 10px 6px; min-height: 120px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; box-shadow: 0 5px 0 rgba(0,0,0,.25); transition: transform .12s; }
+  .op:active { transform: translateY(3px); box-shadow: 0 2px 0 rgba(0,0,0,.25); }
+  .op .sym { font-size: clamp(46px, 6vw, 72px); line-height: 1; font-weight: bold; }
+  .op .lbl { font-size: clamp(14px, 1.6vw, 19px); font-weight: bold; }
+  .op.add { background: #2f7d4a; } .op.sub { background: #c8282e; } .op.mul { background: #2d5fb0; }
+  .types { display: grid; gap: 10px; }
+  .ty { text-align: left; border: 3px solid #e2d3a8; background: #fff; border-radius: 16px; padding: 12px 14px; font-size: clamp(17px, 2vw, 22px); color: #1d2a44; display: flex; gap: 12px; align-items: center; min-height: 64px; }
+  .ty .ic { font-size: 30px; }
+  .ty small { display: block; color: #6a7590; font-size: .78em; }
+  .wrong { animation: shake .4s; border-color: #c8282e !important; opacity: .55; }
+  @keyframes shake { 25% { transform: translateX(-8px); } 75% { transform: translateX(8px); } }
+  .right { outline: 5px solid #ffe27a; }
+  .fb { margin-top: 12px; padding: 12px 14px; border-radius: 14px; font-size: clamp(17px, 2vw, 22px); line-height: 1.4; }
+  .fb.ok { background: #e3f4e6; color: #1f5a30; border: 2px solid #2f7d4a; }
+  .fb.hint { background: #fff0d4; color: #7a4a00; border: 2px solid #e0a73a; }
+  .bar { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+  .btn { border: 2px solid #d6a844; border-radius: 12px; background: #10264b; color: #fff; padding: 10px 18px; font-size: 17px; font-weight: bold; min-height: 48px; }
+  .btn.primary { background: #a51f25; font-size: 20px; padding: 10px 26px; }
+  .tag { display: inline-block; background: #ffe27a; color: #10264b; border-radius: 999px; padding: 3px 12px; font-size: 14px; font-weight: bold; }
+
+  /* Appaiamento */
+  .match { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 40px; margin-top: 8px; }
+  .mcol { display: grid; gap: 14px; }
+  .mi { font-size: clamp(60px, 8vw, 96px); font-family: "DejaVu Sans", Arial, sans-serif; background: #fff; border: 4px solid #e2d3a8; border-radius: 20px; min-height: 104px; line-height: 1; }
+  .mi.sel { border-color: #2d5fb0; background: #e7efff; transform: scale(1.04); }
+  .mi.done { border-color: #2f7d4a; background: #e3f4e6; }
+  .mi.no { animation: shake .4s; border-color: #c8282e; }
+
+  /* Festa */
+  .party { position: fixed; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 12px; background: rgba(8, 16, 34, .86); color: #fff3d4; padding: 20px; }
+  .party h2 { margin: 0; font-size: clamp(30px, 5vw, 58px); color: #ffe27a; }
+  .party p { margin: 0; font-size: clamp(18px, 2.4vw, 26px); }
+  .sleigh { font-size: clamp(60px, 10vw, 120px); animation: fly 3s ease-in-out infinite; }
+  @keyframes fly { 0% { transform: translateX(-30vw) rotate(-6deg); } 50% { transform: translateX(0) translateY(-20px) rotate(4deg); } 100% { transform: translateX(30vw) rotate(-6deg); } }
+
+  @media (max-width: 760px) {
+    body { overflow: auto; }
+    .screen { height: auto; min-height: 100%; }
+    .board { grid-template-columns: 1fr; }
+  }
+</style>
+<section class="screen game hidden" id="game">
+  <div>
+    <div class="garland" id="garland" aria-label="Stelle accese"></div>
+    <div class="count" id="count"></div>
+  </div>
+  <div class="turn" id="turn"></div>
+  <div class="board" id="board"></div>
+  <div class="bar">
+    <button class="btn" id="skipBtn" type="button">⏭ Salta</button>
+    <button class="btn primary hidden" id="nextBtn" type="button">Prossimo bambino ▶</button>
+  </div>
+</section>
+
+<div class="party hidden" id="party">
+  <div class="sleigh">🛷🦌🦌</div>
+  <h2>Missione compiuta!</h2>
+  <p>Tutte le stelle sono accese: la slitta di Babbo Natale può partire. Bravissimi, squadra! 🎉</p>
+  <button class="btn primary" id="againBtn" type="button">↺ Gioca ancora</button>
+</div>
+
+<script>
+{
+/* ================== I NOMI (si possono cambiare qui) ================== */
+const NOMI = ["Luigi", "Manuel", "Giordana", "Emanuela", "Thomas", "Alice", "Alessia",
+              "Gaia", "Gabriel", "Barbara", "Maria Sole", "Rebecca", "Gianni", "Alessandro"];
+
+/* ================== I PROBLEMI ==================
+   tipo: add = addizione · mul = moltiplicazione
+         resta / manca / diff = sottrazione per trovare quanto resta / quanto manca / la differenza */
+const PROBLEMI = [
+  { tipo: "add",   t: "Nel laboratorio di Babbo Natale ci sono 245 regali rossi e 132 regali blu. Quanti regali ci sono in tutto?" },
+  { tipo: "add",   t: "Gli elfi hanno incartato 318 pacchi la mattina e 260 pacchi il pomeriggio. Quanti pacchi hanno incartato in tutto?" },
+  { tipo: "add",   t: "Sull'albero della piazza ci sono 156 lucine gialle e 210 lucine bianche. Quante lucine ci sono in tutto?" },
+  { tipo: "resta", t: "Babbo Natale aveva 500 caramelle. Ne ha regalate 230. Quante caramelle gli restano?" },
+  { tipo: "resta", t: "Nella cesta c'erano 85 biscotti. Le renne ne hanno mangiati 32. Quanti biscotti sono rimasti nella cesta?" },
+  { tipo: "resta", t: "La maestra aveva 120 palline. Ne ha appese 75 all'albero. Quante palline restano nella scatola?" },
+  { tipo: "manca", t: "Gli elfi devono preparare 400 regali. Ne hanno già preparati 260. Quanti regali mancano?" },
+  { tipo: "manca", t: "Per completare il presepe servono 50 statuine. Ne abbiamo 34. Quante statuine mancano?" },
+  { tipo: "manca", t: "La renna Cometa deve volare per 900 chilometri. Ne ha già percorsi 550. Quanti chilometri le mancano per arrivare?" },
+  { tipo: "diff",  t: "Il sacco rosso contiene 315 letterine, il sacco verde ne contiene 240. Quante letterine ci sono in più nel sacco rosso?" },
+  { tipo: "diff",  t: "L'albero della scuola è alto 180 centimetri, quello della biblioteca 145 centimetri. Di quanti centimetri è più alto l'albero della scuola?" },
+  { tipo: "diff",  t: "L'elfo Pino ha costruito 62 trenini, l'elfo Lillo ne ha costruiti 47. Quanti trenini ha costruito Pino in più di Lillo?" },
+  { tipo: "mul",   t: "Ci sono 6 slitte e ogni slitta trasporta 125 regali. Quanti regali trasportano in tutto?" },
+  { tipo: "mul",   t: "Ogni scatola contiene 8 palline. Le scatole sono 24. Quante palline ci sono in tutto?" },
+  { tipo: "mul",   t: "Babbo Natale ha 9 renne e ogni renna mangia 4 carote. Quante carote mangiano in tutto?" },
+  { tipo: "mul",   t: "In ogni fila del teatro ci sono 12 sedie. Le file sono 7. Quante sedie ci sono in tutto?" }
+];
+
+const OP_OF = { add: "add", mul: "mul", resta: "sub", manca: "sub", diff: "sub" };
+const SUB_TYPES = [
+  { k: "resta", ic: "🍪", t: "Per trovare quanto <b>resta</b>", s: "Avevo qualcosa e ne ho tolto una parte" },
+  { k: "manca", ic: "🎯", t: "Per trovare quanto <b>manca</b>", s: "C'è un traguardo da raggiungere" },
+  { k: "diff",  ic: "⚖️", t: "Per trovare la <b>differenza</b>", s: "Confronto due quantità: quanto in più o in meno?" }
+];
+const HINT_OP = {
+  add: "Rileggi: si <b>mettono insieme</b> due quantità per sapere quanto fanno <b>in tutto</b>. 🤔",
+  mul: "Rileggi: la <b>stessa quantità si ripete</b> più volte. Quale operazione è più veloce? 🤔",
+  sub: "Rileggi: qualcosa si <b>toglie</b>, <b>manca</b> oppure si <b>confronta</b>. 🤔"
+};
+const HINT_SUB = {
+  resta: "C'era una quantità e una parte è <b>andata via</b>: cerchiamo quello che <b>rimane</b>.",
+  manca: "C'è un <b>traguardo</b> da raggiungere: cerchiamo quanto <b>manca</b> per arrivarci.",
+  diff:  "Ci sono <b>due quantità</b> da <b>confrontare</b>: cerchiamo quanto una è più grande dell'altra."
+};
+const OK_MSG = ["Bravissimo! 🌟", "Esatto! 🎉", "Perfetto! ⭐", "Grande! 🦌", "Ottimo lavoro! 🎁"];
+const OP_NAME = { add: "l'addizione", sub: "la sottrazione", mul: "la moltiplicazione" };
+
+/* Appaiamento con un solo criterio: stesso COLORE oppure stessa FORMA. */
+const PAIR_SETS = [
+  { criterio: "colori", msg: "Unisci i <b>colori uguali</b>", voce: "Unisci i colori uguali.",
+    items: [{ g: "●", c: "#d62828" }, { g: "●", c: "#2a9d4b" }, { g: "●", c: "#2d5fb0" }] },
+  { criterio: "forme", msg: "Unisci le <b>forme uguali</b>", voce: "Unisci le forme uguali.",
+    items: [{ g: "●", c: "#d62828" }, { g: "■", c: "#d62828" }, { g: "▲", c: "#d62828" }] },
+  { criterio: "colori", msg: "Unisci i <b>colori uguali</b>", voce: "Unisci i colori uguali.",
+    items: [{ g: "■", c: "#f2b705" }, { g: "■", c: "#8e44ad" }, { g: "■", c: "#e67e22" }] },
+  { criterio: "forme", msg: "Unisci le <b>forme uguali</b>", voce: "Unisci le forme uguali.",
+    items: [{ g: "★", c: "#2d5fb0" }, { g: "♥", c: "#2d5fb0" }, { g: "▲", c: "#2d5fb0" }] }
+];
+
+/* ================== STATO ================== */
+const $ = id => document.getElementById(id);
+/* Bambini che fanno l'appaiamento (si può cambiare anche dalla schermata iniziale con 🧩). */
+const APPAIAMENTO = ["Gabriel", "Barbara"];
+let squad = NOMI.map(n => ({ name: n, pair: APPAIAMENTO.includes(n), absent: false }));
+let queue = [], idx = 0, stars = 0, total = 0, pairSet = 0;
+let pool = {};
+
+/* ================== VOCE ================== */
+const synth = window.speechSynthesis || null;
+let voice = null;
+function pickVoice() {
+  if (!synth) return;
+  const vs = synth.getVoices().filter(v => /^it/i.test(v.lang));
+  voice = vs.find(v => /google/i.test(v.name)) || vs[0] || null;
+}
+if (synth) { pickVoice(); synth.onvoiceschanged = pickVoice; }
+function say(text) {
+  if (!synth) return;
+  synth.cancel();
+  const u = new SpeechSynthesisUtterance(text.replace(/<[^>]+>/g, ""));
+  u.lang = "it-IT"; if (voice) u.voice = voice; u.rate = 0.92;
+  synth.speak(u);
+}
+
+/* ================== SCHERMATA INIZIALE ================== */
+function renderNames() {
+  $("names").innerHTML = "";
+  squad.forEach((s, i) => {
+    const row = document.createElement("div");
+    row.className = "nm" + (s.absent ? " off" : "");
+    const inp = document.createElement("input");
+    inp.type = "text"; inp.value = s.name; inp.setAttribute("aria-label", "Nome");
+    inp.addEventListener("input", () => { s.name = inp.value.trim(); });
+    const pair = document.createElement("button");
+    pair.type = "button"; pair.className = "pair"; pair.textContent = "🧩";
+    pair.title = "Appaiamento"; pair.setAttribute("aria-pressed", s.pair);
+    pair.addEventListener("click", () => { s.pair = !s.pair; pair.setAttribute("aria-pressed", s.pair); });
+    const ab = document.createElement("button");
+    ab.type = "button"; ab.className = "absent"; ab.textContent = "🚫";
+    ab.title = "Assente"; ab.setAttribute("aria-pressed", s.absent);
+    ab.addEventListener("click", () => { s.absent = !s.absent; ab.setAttribute("aria-pressed", s.absent); row.classList.toggle("off", s.absent); });
+    row.append(inp, pair, ab);
+    $("names").appendChild(row);
+  });
+}
+
+function shuffle(a) { const b = a.slice(); for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b; }
+
+function takeProblem(tipo) {
+  if (!pool[tipo] || !pool[tipo].length) pool[tipo] = shuffle(PROBLEMI.filter(p => p.tipo === tipo));
+  return pool[tipo].pop();
+}
+
+function start() {
+  const present = squad.filter(s => !s.absent && s.name);
+  if (!present.length) return;
+  pool = {};
+  const order = ["add", "resta", "mul", "manca", "diff"];
+  let k = Math.floor(Math.random() * order.length);
+  queue = shuffle(present).map(s => {
+    if (s.pair) return { name: s.name, kind: "pair" };
+    const tipo = order[k++ % order.length];
+    return { name: s.name, kind: "prob", p: takeProblem(tipo) };
+  });
+  idx = 0; stars = 0; total = queue.length; pairSet = 0;
+  $("setup").classList.add("hidden");
+  $("party").classList.add("hidden");
+  $("game").classList.remove("hidden");
+  drawGarland();
+  showTurn();
+}
+
+function drawGarland() {
+  $("garland").innerHTML = Array.from({ length: total }, (_, i) => `<span class="${i < stars ? "on" : ""}">⭐</span>`).join("");
+  $("count").textContent = `Stelle accese: ${stars} su ${total}`;
+}
+
+/* ================== TURNI ================== */
+function showTurn() {
+  $("nextBtn").classList.add("hidden");
+  $("skipBtn").classList.remove("hidden");
+  if (idx >= queue.length) return finish();
+  const c = queue[idx];
+  $("turn").innerHTML = `🎅 Tocca a <b></b>!`;
+  $("turn").querySelector("b").textContent = c.name;
+  if (c.kind === "pair") renderPair(c); else renderProblem(c);
+}
+
+function solved() {
+  stars++; drawGarland();
+  $("skipBtn").classList.add("hidden");
+  $("nextBtn").classList.remove("hidden");
+}
+
+function renderProblem(c) {
+  const b = $("board");
+  b.innerHTML = `
+    <div class="card">
+      <span class="tag">La tua missione</span>
+      <p class="ptext" id="ptext"></p>
+      <button class="listen" id="listen" type="button">🔊 Ascolta il problema</button>
+    </div>
+    <div class="card" id="choice"></div>`;
+  $("ptext").textContent = c.p.t;
+  $("listen").addEventListener("click", () => say(c.p.t));
+  say(`Tocca a ${c.name}! ${c.p.t}`);
+  renderOps(c);
+}
+
+function renderOps(c) {
+  const ch = $("choice");
+  ch.innerHTML = `<p class="ask">Quale operazione usi?</p>
+    <div class="ops">
+      <button class="op add" data-op="add" type="button"><span class="sym">+</span><span class="lbl">Addizione</span></button>
+      <button class="op sub" data-op="sub" type="button"><span class="sym">−</span><span class="lbl">Sottrazione</span></button>
+      <button class="op mul" data-op="mul" type="button"><span class="sym">×</span><span class="lbl">Moltiplicazione</span></button>
+    </div><div id="fb"></div>`;
+  const want = OP_OF[c.p.tipo];
+  ch.querySelectorAll(".op").forEach(btn => btn.addEventListener("click", () => {
+    const op = btn.dataset.op, fb = $("fb");
+    if (op === want) {
+      btn.classList.add("right");
+      ch.querySelectorAll(".op").forEach(x => x.disabled = true);
+      if (want === "sub") { setTimeout(() => renderSubTypes(c), 700); say("Giusto, la sottrazione! Ora dimmi: a che cosa serve in questo problema?"); }
+      else {
+        const m = OK_MSG[Math.floor(Math.random() * OK_MSG.length)];
+        fb.className = "fb ok"; fb.innerHTML = `${m} Serve ${OP_NAME[want]}.`;
+        say(`${m.replace(/[^\p{L}\p{N}\s!']/gu, "")} Serve ${OP_NAME[want]}.`);
+        solved();
+      }
+    } else {
+      btn.classList.add("wrong"); btn.disabled = true;
+      fb.className = "fb hint"; fb.innerHTML = `Non è questa, riprova! ${HINT_OP[want]}`;
+      say("Non è questa, riprova! " + HINT_OP[want]);
+    }
+  }));
+}
+
+function renderSubTypes(c) {
+  const ch = $("choice");
+  ch.innerHTML = `<p class="ask">Usi la sottrazione per trovare…</p><div class="types">${
+    SUB_TYPES.map(s => `<button class="ty" data-k="${s.k}" type="button"><span class="ic">${s.ic}</span><span>${s.t}<small>${s.s}</small></span></button>`).join("")
+  }</div><div id="fb"></div>`;
+  ch.querySelectorAll(".ty").forEach(btn => btn.addEventListener("click", () => {
+    const fb = $("fb");
+    if (btn.dataset.k === c.p.tipo) {
+      btn.classList.add("right");
+      ch.querySelectorAll(".ty").forEach(x => x.disabled = true);
+      const m = OK_MSG[Math.floor(Math.random() * OK_MSG.length)];
+      fb.className = "fb ok"; fb.innerHTML = `${m} ${HINT_SUB[c.p.tipo]}`;
+      say(m.replace(/[^\p{L}\p{N}\s!']/gu, "") + " " + HINT_SUB[c.p.tipo]);
+      solved();
+    } else {
+      btn.classList.add("wrong"); btn.disabled = true;
+      fb.className = "fb hint"; fb.innerHTML = `Quasi! Rileggi bene il problema. ${HINT_SUB[c.p.tipo]}`;
+      say("Quasi! Rileggi bene il problema.");
+    }
+  }));
+}
+
+/* ================== APPAIAMENTO (un solo criterio: figure uguali) ================== */
+function renderPair(c) {
+  const set = PAIR_SETS[pairSet++ % PAIR_SETS.length];
+  const ids = set.items.map((_, i) => i);
+  const left = shuffle(ids);
+  let right = shuffle(ids);
+  for (let t = 0; t < 10 && right.every((r, i) => r === left[i]); t++) right = shuffle(ids);
+  const btn = i => `<button class="mi" data-e="${i}" type="button" style="color:${set.items[i].c}">${set.items[i].g}</button>`;
+  $("board").innerHTML = `
+    <div class="card" style="grid-column:1/-1">
+      <span class="tag">La tua missione</span>
+      <p class="ask" style="margin-top:10px">${set.msg}: tocca una figura a sinistra e poi la sua gemella a destra.</p>
+      <div class="match">
+        <div class="mcol" id="mL">${left.map(btn).join("")}</div>
+        <div class="mcol" id="mR">${right.map(btn).join("")}</div>
+      </div>
+      <div id="fb"></div>
+    </div>`;
+  say(`Tocca a ${c.name}! ${set.voce}`);
+  let sel = null, done = 0;
+  $("mL").querySelectorAll(".mi").forEach(b => b.addEventListener("click", () => {
+    if (b.classList.contains("done")) return;
+    $("mL").querySelectorAll(".mi").forEach(x => x.classList.remove("sel"));
+    b.classList.add("sel"); sel = b;
+  }));
+  $("mR").querySelectorAll(".mi").forEach(b => b.addEventListener("click", () => {
+    if (b.classList.contains("done")) return;
+    if (!sel) { say("Prima tocca una figura a sinistra."); return; }
+    if (b.dataset.e === sel.dataset.e) {
+      b.classList.add("done"); sel.classList.remove("sel"); sel.classList.add("done"); sel = null; done++;
+      say("Bravo!");
+      if (done === set.items.length) {
+        const fb = $("fb"); fb.className = "fb ok"; fb.innerHTML = "Bravissimo! Hai unito tutte le figure uguali! 🌟";
+        say("Bravissimo! Hai unito tutte le figure uguali!");
+        solved();
+      }
+    } else {
+      b.classList.add("no"); setTimeout(() => b.classList.remove("no"), 450);
+      say("Guarda bene, riprova!");
+    }
+  }));
+}
+
+/* ================== FINE ================== */
+function finish() {
+  $("party").classList.remove("hidden");
+  say("Missione compiuta! Tutte le stelle sono accese: la slitta di Babbo Natale può partire! Bravissimi!");
+}
+
+$("goBtn").addEventListener("click", start);
+$("nextBtn").addEventListener("click", () => { idx++; showTurn(); });
+$("skipBtn").addEventListener("click", () => { queue.push(queue[idx]); idx++; if (synth) synth.cancel(); showTurn(); });
+$("againBtn").addEventListener("click", () => { $("party").classList.add("hidden"); $("game").classList.add("hidden"); $("setup").classList.remove("hidden"); });
+renderNames();
+
+/* ================== NEVE ================== */
+const cv = $("snow"), ctx = cv.getContext("2d");
+let flakes = [];
+function size() {
+  cv.width = innerWidth; cv.height = innerHeight;
+  flakes = Array.from({ length: Math.round(innerWidth / 14) }, () => ({ x: Math.random() * cv.width, y: Math.random() * cv.height, r: 1 + Math.random() * 2.4, s: .3 + Math.random() * .8, d: Math.random() * 6.28 }));
+}
+size(); addEventListener("resize", size);
+const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+(function tick() {
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  ctx.fillStyle = "rgba(255,255,255,.8)";
+  for (const f of flakes) {
+    if (!still) { f.y += f.s; f.d += .01; f.x += Math.sin(f.d) * .4; if (f.y > cv.height) { f.y = -5; f.x = Math.random() * cv.width; } }
+    ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 6.28); ctx.fill();
+  }
+  requestAnimationFrame(tick);
+})();
+}
+</script>
+</body>
+</html>
